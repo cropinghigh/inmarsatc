@@ -20,6 +20,7 @@
 #include <inmarsatc_demodulator.h>
 
 namespace inmarsatc {
+
     namespace decoder {
 
         class UWFinder {
@@ -292,7 +293,7 @@ namespace inmarsatc {
                 // than we'd like for K=7, especially since we chain back every 8 bits.
                 // But it fits so nicely into a 32-bit machine word...
                 struct State {
-                    ulong path; // Decoded path to this state
+                    unsigned long path; // Decoded path to this state
                     long metric; // Cumulative metric to this state
                 };
         };
@@ -332,7 +333,7 @@ namespace inmarsatc {
                     int length;
                     uint8_t descramblerFrame[DESCRAMBLER_FRAME_LENGTH];
                     int frameNumber;
-                    std::chrono::time_point<std::chrono::high_resolution_clock> timestamp;
+                    std::chrono::time_point<std::chrono::system_clock> timestamp;
                 };
                 Descrambler();
                 descrambler_result decode(uint8_t viterbiFrame[VITERBIDECODER_FRAME_LENGTH]);
@@ -351,7 +352,7 @@ namespace inmarsatc {
                     uint8_t decodedFrame[DESCRAMBLER_FRAME_LENGTH];
                     int length;
                     int frameNumber;
-                    std::chrono::time_point<std::chrono::high_resolution_clock> timestamp;
+                    std::chrono::time_point<std::chrono::system_clock> timestamp;
                     bool isHardDecision;
                     bool isReversedPolarity;
                     bool isMidStreamReversePolarity;

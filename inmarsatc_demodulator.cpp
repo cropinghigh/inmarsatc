@@ -20,7 +20,7 @@ namespace inmarsatc {
         double FIR::filter() {
             int m = psLength - 1;
             int n = psLength;
-            double y[n];
+            double *y = new double[n];
             for(int yi = 0; yi < n; yi++) {
                 double t = 0.0;
                 for(int bi = (m - 1); bi >= 0; bi--) {
@@ -31,7 +31,9 @@ namespace inmarsatc {
                 }
                 y[yi] = t;
             }
-            return y[psLength - 1];
+            double ret = y[psLength - 1];
+            delete[] y;
+            return ret;
         }
         void FIR::resetFilter() {
             prevSamples[0] = 0;
@@ -291,7 +293,7 @@ namespace inmarsatc {
             this->hiFreq = highFreq;
         }
         void Demodulator::setCenterFreq(double centerFreq) {
-            freq_mtx.try_lock();
+            freq_mtx.lock();
             //this->freq = centerFreq;
             this->omega = (centerFreq * (2.0 * M_PI)) / DEMODULATOR_SAMPLERATE;
             freq_mtx.unlock();
@@ -325,7 +327,7 @@ namespace inmarsatc {
             //process current set of samples
             double err_summed = 0;
             for(int i = 0; i < length; i++) {
-                freq_mtx.try_lock();
+                freq_mtx.lock();
                 // Costas classic carrier recovery, ignore/eliminate the phase info)
                 // Use both sin and cos from the VCO and create the voltage by combining them
                 freq = (omega * DEMODULATOR_SAMPLERATE) / (2.0 * M_PI);

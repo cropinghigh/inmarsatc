@@ -12,8 +12,8 @@ namespace inmarsatc {
             ret.packetLength = 640 - *pos;
             // Packet descriptor
             ret.packetDescriptor = inputFrame.decodedFrame[*pos];
-            /// There are 2 variations of packet descriptor
-            /// Short packet descriptor and Medium packet descriptor
+            /// There are 3 variations of packet descriptor
+            /// Short packet descriptor, medium packet descriptor and large packet descriptor
             /// They give us the packet lengths
             if (ret.packetDescriptor >> 7 == 0) {
                 /// Short packet descriptor
@@ -23,6 +23,11 @@ namespace inmarsatc {
                 /// Medium packet descriptor
                 /// The packet length including CRC does not include the first 2 bytes, we add 2
                 ret.packetLength = inputFrame.decodedFrame[*pos + 1] + 2;
+            } else if (ret.packetDescriptor >> 6 == 0x03) {
+                /// Large packet descriptor
+                /// The packet length including CRC does not include the first 3 bytes, we add 3
+                /// However, inputFrame.decodedFrame is only 640 bytes, so this isn't currently supported
+                //ret.packetLength = ((inputFrame.decodedFrame[*pos + 1] << 8) | inputFrame.decodedFrame[*pos + 2]) + 3;
             }
             // At this stage we do not know for sure if the CRC is correct.
             /// We compute the 2-byte CRC and compare with the packet 2-byte CRC
@@ -143,8 +148,8 @@ namespace inmarsatc {
             int networkVersion = inputFrame.decodedFrame[*pos + 1];
             ret.frameNumber = inputFrame.decodedFrame[*pos + 2] << 8 | inputFrame.decodedFrame[*pos + 3];
             double timestamp_seconds_d = ret.frameNumber * 8.64;
-            int timestamp_hours = floor(timestamp_seconds_d/3600.0);
-            int timestamp_min = floor((((int)timestamp_seconds_d)%3600)/60.0);
+            int timestamp_hours = (int)floor(timestamp_seconds_d/3600.0);
+            int timestamp_min = (int)floor((((int)timestamp_seconds_d)%3600)/60.0);
             int timestamp_sec = ((int)timestamp_seconds_d)%60;
             int timestamp_msec = (((int)(timestamp_seconds_d*1000))%1000);
             std::string timestamp_str = std::to_string(timestamp_hours) + ":" + std::to_string(timestamp_min) + ":" + std::to_string(timestamp_sec) + "." + std::to_string(timestamp_msec);
@@ -200,41 +205,41 @@ namespace inmarsatc {
             if(!ret.isCrc) {
                 return ret;
             }
-            ret.decodingStage = PACKETDECODER_DECODING_STAGE_PARTIAL;
+            ret.decodingStage = PACKETDECODER_DECODING_STAGE_COMPLETE;
             int mesId = inputFrame.decodedFrame[*pos + 2] << 16 | inputFrame.decodedFrame[*pos + 2 + 1] << 8 | inputFrame.decodedFrame[*pos + 1 + 2];
             int sat = inputFrame.decodedFrame[*pos + 5] >> 6 & 0x03;
             std::string satName = getSatName(sat);
             int lesId = inputFrame.decodedFrame[*pos + 5] & 0x3F;
             std::string lesName = getLesName(sat, lesId);
-            int logicalChannelNo = inputFrame.decodedFrame[*pos + 9];
             double downlinkChannelMhz = ((inputFrame.decodedFrame[*pos + 6] << 8 | inputFrame.decodedFrame[*pos + 6 + 1]) - 8000) * 0.0025 + 15305;
+            uint8_t service = inputFrame.decodedFrame[*pos + 8] >> 4;
+            uint8_t direction = (inputFrame.decodedFrame[*pos + 8] >> 2) & 0x3;
+            uint8_t priority = inputFrame.decodedFrame[*pos + 8] & 0x3;
+            int logicalChannelNo = inputFrame.decodedFrame[*pos + 9];
+            int messageReferenceNumber = inputFrame.decodedFrame[*pos + 10] << 16 | inputFrame.decodedFrame[*pos + 11] << 8 | inputFrame.decodedFrame[*pos + 12];
+            uint8_t subAddress = inputFrame.decodedFrame[*pos + 13];
             int presentation = inputFrame.decodedFrame[*pos + 14];
-            std::ostringstream os;
-            for(int i = 0; i < 1; i++) {
-                os << std::setfill('0') << std::setw(2) << std::right << std::hex << (uint16_t)inputFrame.decodedFrame[*pos + 8 + i];
-            }
-            std::string unknown1Hex = os.str();
-            os.clear();
-            for(int i = 0; i < 4; i++) {
-                os << std::setfill('0') << std::setw(2) << std::right << std::hex << (uint16_t)inputFrame.decodedFrame[*pos + 10 + i];
-            }
-            std::string unknown2Hex = os.str();
-            os.clear();
-            for(int i = 0; i < 2; i++) {
-                os << std::setfill('0') << std::setw(2) << std::right << std::hex << (uint16_t)inputFrame.decodedFrame[*pos + 15 + i];
-            }
-            std::string unknown3Hex = os.str();
+            uint8_t packets = inputFrame.decodedFrame[*pos + 15];
+            uint8_t lastCount = inputFrame.decodedFrame[*pos + 16];
             ret.packetVars.insert(std::pair<std::string, std::string>("mesId", std::to_string(mesId)));
             ret.packetVars.insert(std::pair<std::string, std::string>("sat", std::to_string(sat)));
             ret.packetVars.insert(std::pair<std::string, std::string>("satName", satName));
             ret.packetVars.insert(std::pair<std::string, std::string>("lesId", std::to_string(lesId)));
             ret.packetVars.insert(std::pair<std::string, std::string>("lesName", lesName));
-            ret.packetVars.insert(std::pair<std::string, std::string>("logicalChannelNo", std::to_string(logicalChannelNo)));
             ret.packetVars.insert(std::pair<std::string, std::string>("downlinkChannelMhz", std::to_string(downlinkChannelMhz)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("service", std::to_string(service)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("serviceText", getServiceAsText(service)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("direction", std::to_string(direction)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("directionText", getDirectionAsText(direction)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("priority", std::to_string(priority)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("priorityText", getPriorityAsText(priority)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("logicalChannelNo", std::to_string(logicalChannelNo)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("messageReferenceNumber", std::to_string(messageReferenceNumber)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("subAddress", std::to_string(subAddress)));
             ret.packetVars.insert(std::pair<std::string, std::string>("presentation", std::to_string(presentation)));
-            ret.packetVars.insert(std::pair<std::string, std::string>("unknown1Hex", unknown1Hex));
-            ret.packetVars.insert(std::pair<std::string, std::string>("unknown2Hex", unknown2Hex));
-            ret.packetVars.insert(std::pair<std::string, std::string>("unknown3Hex", unknown3Hex));
+            ret.packetVars.insert(std::pair<std::string, std::string>("presentationText", getPresentationAsText(presentation)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("packets", std::to_string(packets)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("lastCount", std::to_string(lastCount)));
             return ret;
         }
         PacketDecoder::packetDecoder_result PacketDecoder::decode_83(decoder::Decoder::decoder_result inputFrame, int* pos) {
@@ -278,6 +283,7 @@ namespace inmarsatc {
             }
             return ret; //not implemented yet
         }
+        // Login Ack
         PacketDecoder::packetDecoder_result PacketDecoder::decode_92(decoder::Decoder::decoder_result inputFrame, int* pos) {
             PacketDecoder::packetDecoder_result ret = basicDecode(inputFrame, pos);
             if(!ret.isCrc) {
@@ -285,28 +291,31 @@ namespace inmarsatc {
             }
             ret.decodingStage = PACKETDECODER_DECODING_STAGE_COMPLETE;
             int loginAckLength = inputFrame.decodedFrame[*pos + 1];
-            std::ostringstream os;
-            for(int i = 0; i < 3; i++) {
-                os << std::setfill('0') << std::setw(2) << std::right << std::hex << (uint16_t)inputFrame.decodedFrame[*pos + 2 + i];
-            }
-            std::string les = os.str();
+            int mesId = inputFrame.decodedFrame[*pos + 2] << 16 | inputFrame.decodedFrame[*pos + 3] << 8 | inputFrame.decodedFrame[*pos + 4];
             double downlinkChannelMhz = ((inputFrame.decodedFrame[*pos + 5] << 8 | inputFrame.decodedFrame[*pos + 5 + 1]) - 8000) * 0.0025 + 1530.5;
-            os.clear();
-            for(int i = 0; i < 1; i++) {
-                os << std::setfill('0') << std::setw(2) << std::right << std::hex << (uint16_t)inputFrame.decodedFrame[*pos + 7 + i];
-            }
-            std::string stationStartHex = os.str();
             ret.packetVars.insert(std::pair<std::string, std::string>("loginAckLength", std::to_string(loginAckLength)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("mesId", std::to_string(mesId)));
             ret.packetVars.insert(std::pair<std::string, std::string>("downlinkChannelMhz", std::to_string(downlinkChannelMhz)));
-            ret.packetVars.insert(std::pair<std::string, std::string>("les", les));
-            ret.packetVars.insert(std::pair<std::string, std::string>("stationStartHex", stationStartHex));
             if(loginAckLength > 7) {
+                int networkVersion = inputFrame.decodedFrame[*pos + 7];
+                ret.packetVars.insert(std::pair<std::string, std::string>("networkVersion", std::to_string(networkVersion)));
                 //stations
                 int stationCount = inputFrame.decodedFrame[*pos + 8];
                 std::string stations = getStations(inputFrame.decodedFrame, stationCount, *pos + 9);
                 ret.packetVars.insert(std::pair<std::string, std::string>("stationCount", std::to_string(stationCount)));
                 ret.packetVars.insert(std::pair<std::string, std::string>("stations", stations));
             }
+            return ret;
+        }
+        // Logout Ack
+        PacketDecoder::packetDecoder_result PacketDecoder::decode_93(decoder::Decoder::decoder_result inputFrame, int* pos) {
+            PacketDecoder::packetDecoder_result ret = basicDecode(inputFrame, pos);
+            if(!ret.isCrc) {
+                return ret;
+            }
+            ret.decodingStage = PACKETDECODER_DECODING_STAGE_COMPLETE;
+            int mesId = inputFrame.decodedFrame[*pos + 2] << 16 | inputFrame.decodedFrame[*pos + 3] << 8 | inputFrame.decodedFrame[*pos + 4];
+            ret.packetVars.insert(std::pair<std::string, std::string>("mesId", std::to_string(mesId)));
             return ret;
         }
         PacketDecoder::packetDecoder_result PacketDecoder::decode_9A(decoder::Decoder::decoder_result inputFrame, int* pos) {
@@ -323,6 +332,93 @@ namespace inmarsatc {
             }
             return ret; //not implemented yet
         }
+
+        void PacketDecoder::decodePollText(packetDecoder_result& ret, decoder::Decoder::decoder_result inputFrame, int* pos, int start, uint8_t commandType)
+        {
+            std::ostringstream os;
+            // Extract text field as binary
+            for(int i = 0; i < ret.packetLength - 14; i++) {
+                os << std::setfill('0') << std::setw(2) << std::right << std::hex << (uint16_t)inputFrame.decodedFrame[*pos + start + i];
+            }
+            std::string text = os.str();
+            if (text.length() > 0) {
+                ret.packetVars.insert(std::pair<std::string, std::string>("text", text));
+            }
+            // Now decode text field for formats we know about
+            if(ret.packetLength > start + 2) {
+                int j = *pos + start;
+                if (commandType == 0x04) {
+                    uint16_t startFrame = inputFrame.decodedFrame[j] << 8 | inputFrame.decodedFrame[j+1];
+                    j += 2;
+                    ret.packetVars.insert(std::pair<std::string, std::string>("startFrame", std::to_string(startFrame)));
+                    uint8_t interval = inputFrame.decodedFrame[j++];
+                    ret.packetVars.insert(std::pair<std::string, std::string>("interval", std::to_string(interval)));
+                } else if (commandType == 0x08) {
+                    uint8_t memId = inputFrame.decodedFrame[j++];
+                    ret.packetVars.insert(std::pair<std::string, std::string>("memId", std::to_string(memId)));
+                } else if (commandType == 0x0a) {
+                    uint8_t memberNumber = inputFrame.decodedFrame[j++];
+                    ret.packetVars.insert(std::pair<std::string, std::string>("memberNumber", std::to_string(memberNumber)));
+                }
+                std::string shortMessage;
+                for(int i = 0; j < *pos + ret.packetLength - 2; i++) {
+                    shortMessage += (char)inputFrame.decodedFrame[j] & 0x7F; //x-IA5 encoding
+                    j++;
+                }
+                if (shortMessage.length() > 0) {
+                    ret.packetVars.insert(std::pair<std::string, std::string>("shortMessage", shortMessage));
+                }
+            }
+        }
+
+        // Area Poll
+        PacketDecoder::packetDecoder_result PacketDecoder::decode_A1(decoder::Decoder::decoder_result inputFrame, int* pos) {
+            PacketDecoder::packetDecoder_result ret = basicDecode(inputFrame, pos);
+            if(!ret.isCrc) {
+                return ret;
+            }
+            return ret; //not implemented yet
+        }
+
+        // Group Poll
+        PacketDecoder::packetDecoder_result PacketDecoder::decode_A2(decoder::Decoder::decoder_result inputFrame, int* pos) {
+            PacketDecoder::packetDecoder_result ret = basicDecode(inputFrame, pos);
+            if(!ret.isCrc) {
+                return ret;
+            }
+            ret.decodingStage = PACKETDECODER_DECODING_STAGE_PARTIAL;
+            uint16_t dataNetworkId = inputFrame.decodedFrame[*pos + 2] << 8 | inputFrame.decodedFrame[*pos + 3];
+            int sat = inputFrame.decodedFrame[*pos + 4] >> 6 & 0x03;
+            std::string satName = getSatName(sat);
+            int lesId = inputFrame.decodedFrame[*pos + 4] & 0x3F;
+            std::string lesName = getLesName(sat, lesId);
+            uint16_t lesTDM = inputFrame.decodedFrame[*pos + 5] << 8 | inputFrame.decodedFrame[*pos + 6];
+            uint8_t subAddress = inputFrame.decodedFrame[*pos + 7];
+            uint8_t randomisingInterval = inputFrame.decodedFrame[*pos + 8];
+            uint8_t response = inputFrame.decodedFrame[*pos + 9] >> 6;
+            uint8_t command = inputFrame.decodedFrame[*pos + 10];
+            uint8_t commandAck = command >> 7;
+            uint8_t commandType = command & 0x7f;
+            uint8_t sequenceNo = inputFrame.decodedFrame[*pos + 11];
+            decodePollText(ret, inputFrame, pos, 12, commandType);
+            ret.packetVars.insert(std::pair<std::string, std::string>("dataNetworkId", std::to_string(dataNetworkId)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("sat", std::to_string(sat)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("satName", satName));
+            ret.packetVars.insert(std::pair<std::string, std::string>("lesId", std::to_string(lesId)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("lesName", lesName));
+            ret.packetVars.insert(std::pair<std::string, std::string>("lesTDM", std::to_string(lesTDM)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("subAddress", std::to_string(subAddress)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("randomisingInterval", std::to_string(randomisingInterval)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("response", std::to_string(response)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("responseText", getPollResponseAsText(response)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("command", std::to_string(commandType)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("commandText", getCommandAsText(commandType)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("commandAck", std::to_string(commandAck)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("sequenceNo", std::to_string(sequenceNo)));
+            return ret;
+        }
+
+        // Individual Poll
         PacketDecoder::packetDecoder_result PacketDecoder::decode_A3(decoder::Decoder::decoder_result inputFrame, int* pos) {
             PacketDecoder::packetDecoder_result ret = basicDecode(inputFrame, pos);
             if(!ret.isCrc) {
@@ -334,70 +430,80 @@ namespace inmarsatc {
             std::string satName = getSatName(sat);
             int lesId = inputFrame.decodedFrame[*pos + 5] & 0x3F;
             std::string lesName = getLesName(sat, lesId);
-            std::ostringstream os;
-            if(ret.packetLength >= 38) {
-                int j = *pos + 13;
-                std::string shortMessage;
-                for(int i = 0; j < *pos + ret.packetLength - 2; i++) {
-                    shortMessage += (char)inputFrame.decodedFrame[j] & 0x7F; //x-IA5 encoding
-                    j++;
-                }
-                ret.packetVars.insert(std::pair<std::string, std::string>("shortMessage", shortMessage));
-                for(int i = 0; i < 6; i++) {
-                    os << std::setfill('0') << std::setw(2) << std::right << std::hex << inputFrame.decodedFrame[*pos + 6 + i];
-                }
-            } else {
-                for(int i = 0; i < ret.packetLength - 6; i++) {
-                    os << std::setfill('0') << std::setw(2) << std::right << std::hex << (uint16_t)inputFrame.decodedFrame[*pos + 6 + i];
-                }
-            }
-            std::string unknown1Hex = os.str();
+            uint8_t subAddress = inputFrame.decodedFrame[*pos + 6];
+            uint16_t dataNetworkId = inputFrame.decodedFrame[*pos + 7] << 8 | inputFrame.decodedFrame[*pos + 8];
+            uint8_t response = inputFrame.decodedFrame[*pos + 9] >> 6;
+            uint8_t command = inputFrame.decodedFrame[*pos + 10];
+            uint8_t commandAck = command >> 7;
+            uint8_t commandType = command & 0x7f;
+            uint8_t sequenceNo = inputFrame.decodedFrame[*pos + 11];
+            decodePollText(ret, inputFrame, pos, 12, commandType);
             ret.packetVars.insert(std::pair<std::string, std::string>("mesId", std::to_string(mesId)));
             ret.packetVars.insert(std::pair<std::string, std::string>("sat", std::to_string(sat)));
             ret.packetVars.insert(std::pair<std::string, std::string>("satName", satName));
             ret.packetVars.insert(std::pair<std::string, std::string>("lesId", std::to_string(lesId)));
             ret.packetVars.insert(std::pair<std::string, std::string>("lesName", lesName));
-            ret.packetVars.insert(std::pair<std::string, std::string>("unknown1Hex", unknown1Hex));
+            ret.packetVars.insert(std::pair<std::string, std::string>("subAddress", std::to_string(subAddress)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("dataNetworkId", std::to_string(dataNetworkId)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("response", std::to_string(response)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("responseText", getPollResponseAsText(response)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("command", std::to_string(commandType)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("commandText", getCommandAsText(commandType)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("commandAck", std::to_string(commandAck)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("sequenceNo", std::to_string(sequenceNo)));
             return ret;
         }
+        // Confirmation
         PacketDecoder::packetDecoder_result PacketDecoder::decode_A8(decoder::Decoder::decoder_result inputFrame, int* pos) {
             PacketDecoder::packetDecoder_result ret = basicDecode(inputFrame, pos);
             if(!ret.isCrc) {
                 return ret;
             }
-            ret.decodingStage = PACKETDECODER_DECODING_STAGE_PARTIAL;
-            int mesId = inputFrame.decodedFrame[*pos + 2] << 16 | inputFrame.decodedFrame[*pos + 2 + 1] << 8 | inputFrame.decodedFrame[*pos + 2 + 2];
+            ret.decodingStage = PACKETDECODER_DECODING_STAGE_COMPLETE;
+            int mesId = inputFrame.decodedFrame[*pos + 2] << 16 | inputFrame.decodedFrame[*pos + 3] << 8 | inputFrame.decodedFrame[*pos + 4];
             int sat = inputFrame.decodedFrame[*pos + 5] >> 6 & 0x03;
             std::string satName = getSatName(sat);
             int lesId = inputFrame.decodedFrame[*pos + 5] & 0x3F;
             std::string lesName = getLesName(sat, lesId);
-            std::ostringstream os;
-            for(int i = 0; i < 3; i++) {
-                os << std::setfill('0') << std::setw(2) << std::right << std::hex << (uint16_t)inputFrame.decodedFrame[*pos + 6 + i];
-            }
-            std::string unknown1Hex = os.str();
-            int shortMessageLength = inputFrame.decodedFrame[*pos + 9];
-            os.clear();
-            for(int i = 0; i < 1; i++) {
-                os << std::setfill('0') << std::setw(2) << std::right << std::hex << (uint16_t)inputFrame.decodedFrame[*pos + 10 + i];
-            }
-            std::string unknown2Hex = os.str();
-            if(shortMessageLength > 2) {
-                std::string shortMessage;
-                int j = *pos + 11;
-                for(int i = 0; j < *pos + ret.packetLength - 2; i++) {
-                    shortMessage += (char)inputFrame.decodedFrame[j] & 0x7F; //x-IA5 encoding
-                    j++;
+            int messageReferenceNumber = inputFrame.decodedFrame[*pos + 6] << 16 | inputFrame.decodedFrame[*pos + 7] << 8 | inputFrame.decodedFrame[*pos + 8];
+
+            std::string descriptors = "";
+            int j = 9;
+            while (j < ret.packetLength - 2) {
+                int descriptorLength = inputFrame.decodedFrame[*pos + j++];
+                bool status = inputFrame.decodedFrame[*pos + j] >> 7;
+                uint8_t attempts = inputFrame.decodedFrame[*pos + j++] & 0x7f;
+                int addressInfoLength = descriptorLength - 2;
+                std::string nonDeliveryCode;
+                if(!status) {
+                    for(int i = 0; i < 3; i++) {
+                        nonDeliveryCode += (char)inputFrame.decodedFrame[*pos + j++] & 0x7f;
+                    }
+                    addressInfoLength -= 3;
                 }
-                ret.packetVars.insert(std::pair<std::string, std::string>("shortMessage", shortMessage));
+                std::string address;
+                for(int i = 0; i < addressInfoLength; i++) {
+                    address += (char)inputFrame.decodedFrame[*pos + j++] & 0x7F; //x-IA5 encoding
+                }
+
+                std::string statusString = status ? "Delivered" : "Not delivered";
+                descriptors += "Status: " + statusString + "\n";
+                descriptors += "Attempts: " + std::to_string(attempts) + "\n";
+                if (!status) {
+                    descriptors += "Non-delivery Code: " + nonDeliveryCode + "\n";
+                }
+                if (address.length() > 0) {
+                    descriptors += "Address: " + address + "\n";
+                }
             }
+
             ret.packetVars.insert(std::pair<std::string, std::string>("mesId", std::to_string(mesId)));
             ret.packetVars.insert(std::pair<std::string, std::string>("sat", std::to_string(sat)));
             ret.packetVars.insert(std::pair<std::string, std::string>("satName", satName));
             ret.packetVars.insert(std::pair<std::string, std::string>("lesId", std::to_string(lesId)));
             ret.packetVars.insert(std::pair<std::string, std::string>("lesName", lesName));
-            ret.packetVars.insert(std::pair<std::string, std::string>("unknown1Hex", unknown1Hex));
-            ret.packetVars.insert(std::pair<std::string, std::string>("unknown2Hex", unknown2Hex));
+            ret.packetVars.insert(std::pair<std::string, std::string>("messageReferenceNumber", std::to_string(messageReferenceNumber)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("messageStatusDescriptors", descriptors));
             return ret;
         }
         PacketDecoder::packetDecoder_result PacketDecoder::decode_AA(decoder::Decoder::decoder_result inputFrame, int* pos) {
@@ -453,7 +559,23 @@ namespace inmarsatc {
             if(!ret.isCrc) {
                 return ret;
             }
-            return ret; //not implemented yet
+            ret.decodingStage = PACKETDECODER_DECODING_STAGE_COMPLETE;
+            int mesId = inputFrame.decodedFrame[*pos + 2] << 16 | inputFrame.decodedFrame[*pos + 2 + 1] << 8 | inputFrame.decodedFrame[*pos + 2 + 2];
+            int sat = inputFrame.decodedFrame[*pos + 5] >> 6 & 0x03;
+            std::string satName = getSatName(sat);
+            int lesId = inputFrame.decodedFrame[*pos + 5] & 0x3F;
+            std::string lesName = getLesName(sat, lesId);
+            bool rejected = inputFrame.decodedFrame[*pos + 6] >> 7;
+            uint8_t statusCode = inputFrame.decodedFrame[*pos + 6] & 0x7f;
+            ret.packetVars.insert(std::pair<std::string, std::string>("mesId", std::to_string(mesId)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("sat", std::to_string(sat)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("satName", satName));
+            ret.packetVars.insert(std::pair<std::string, std::string>("lesId", std::to_string(lesId)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("lesName", lesName));
+            ret.packetVars.insert(std::pair<std::string, std::string>("rejected", std::to_string(rejected)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("statusCode", std::to_string(statusCode)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("statusCodeText", getRequestStatusCodeAsText(statusCode)));
+            return ret;
         }
         PacketDecoder::packetDecoder_result PacketDecoder::decode_AD(decoder::Decoder::decoder_result inputFrame, int* pos) {
             PacketDecoder::packetDecoder_result ret = basicDecode(inputFrame, pos);
@@ -462,12 +584,12 @@ namespace inmarsatc {
             }
             return ret; //not implemented yet
         }
-        PacketDecoder::packetDecoder_result PacketDecoder::decode_B1(decoder::Decoder::decoder_result inputFrame, int* pos) {
+        PacketDecoder::packetDecoder_result PacketDecoder::decode_EGC(decoder::Decoder::decoder_result inputFrame, int* pos) {
             PacketDecoder::packetDecoder_result ret = basicDecode(inputFrame, pos);
             if(!ret.isCrc) {
                 return ret;
             }
-            ret.decodingStage = PACKETDECODER_DECODING_STAGE_PARTIAL;
+            ret.decodingStage = PACKETDECODER_DECODING_STAGE_COMPLETE;
             int messageType = inputFrame.decodedFrame[*pos + 2];
             std::string serviceCodeAndAddressName = getServiceCodeAndAddressName(messageType);
             int continuation = (inputFrame.decodedFrame[*pos + 3] & 0x80) >> 7;
@@ -477,8 +599,13 @@ namespace inmarsatc {
             int repetition = inputFrame.decodedFrame[*pos + 3] & 0x1F;
             int messageId = inputFrame.decodedFrame[*pos + 4] << 8 | inputFrame.decodedFrame[*pos + 5];
             int packetNo = inputFrame.decodedFrame[*pos + 6];
+            int presentation = inputFrame.decodedFrame[*pos + 7];
+            int sat = inputFrame.decodedFrame[*pos + 8] >> 6 & 0x3;
+            std::string satName = getSatName(sat);
+            int lesId = inputFrame.decodedFrame[*pos + 8] & 0x3f;
+            std::string lesName = getLesName(sat, lesId);
             bool isNewPayload = packetNo == 1;
-            ret.payload.presentation = inputFrame.decodedFrame[*pos + 7];
+            ret.payload.presentation = presentation;
             ret.packetVars.insert(std::pair<std::string, std::string>("messageType", std::to_string(messageType)));
             ret.packetVars.insert(std::pair<std::string, std::string>("serviceCodeAndAddressName", serviceCodeAndAddressName));
             ret.packetVars.insert(std::pair<std::string, std::string>("continuation", std::to_string(continuation)));
@@ -488,74 +615,33 @@ namespace inmarsatc {
             ret.packetVars.insert(std::pair<std::string, std::string>("repetition", std::to_string(repetition)));
             ret.packetVars.insert(std::pair<std::string, std::string>("messageId", std::to_string(messageId)));
             ret.packetVars.insert(std::pair<std::string, std::string>("packetNo", std::to_string(packetNo)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("presentation", std::to_string(presentation)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("presentationText", getPresentationAsText(presentation)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("sat", std::to_string(sat)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("satName", satName));
+            ret.packetVars.insert(std::pair<std::string, std::string>("lesId", std::to_string(lesId)));
+            ret.packetVars.insert(std::pair<std::string, std::string>("lesName", lesName));
             ret.packetVars.insert(std::pair<std::string, std::string>("isNewPayload", std::to_string(isNewPayload)));
             int addressLength = getAddressLength(messageType);
-            //NAV/MET coordinator... area... TODO
-            if(*pos + 8 + addressLength >= inputFrame.length) {
-                return ret;
+            unsigned address = 0;
+            for(int i = 0; i < addressLength; i++) {
+                address = (address << 8) | inputFrame.decodedFrame[*pos+9+i];
             }
-            uint8_t address[addressLength];
-            std::copy(&inputFrame.decodedFrame[*pos+8], &inputFrame.decodedFrame[*pos+8+addressLength], address);
+            ret.packetVars.insert(std::pair<std::string, std::string>("address", std::to_string(address)));
             std::ostringstream os;
-            for(int i = 0; i < addressLength - 1; i++) {
-                os << std::setfill('0') << std::setw(2) << std::right << std::hex << (uint16_t)address[i + 1];
+            for(int i = 0; i < addressLength; i++) {
+                os << std::setfill('0') << std::setw(2) << std::right << std::hex << (uint16_t)inputFrame.decodedFrame[*pos+9+i];
             }
             std::string addressHex = os.str();
-            int payloadLength = ret.packetLength - 2 - 8 - addressLength;
-            int k = *pos + 8 + addressLength;
-            for(int i = 0; k < *pos + 8 + addressLength + payloadLength; i++) {
+            ret.packetVars.insert(std::pair<std::string, std::string>("addressHex", addressHex));
+            uint16_t egcChecksum = inputFrame.decodedFrame[*pos+9+addressLength] << 8 | inputFrame.decodedFrame[*pos+9+addressLength+1];
+            ret.packetVars.insert(std::pair<std::string, std::string>("egcChecksum", std::to_string(egcChecksum)));
+            int payloadLength = ret.packetLength - 2 - 9 - addressLength - 2;
+            int k = *pos + 9 + addressLength + 2;
+            for(int i = 0; k < *pos + 9 + addressLength + 2 + payloadLength; i++) {
                 ret.payload.data8Bit.push_back(inputFrame.decodedFrame[k]);
                 k++;
             }
-            ret.packetVars.insert(std::pair<std::string, std::string>("addressHex", addressHex));
-            return ret;
-        }
-        PacketDecoder::packetDecoder_result PacketDecoder::decode_B2(decoder::Decoder::decoder_result inputFrame, int* pos) {
-            PacketDecoder::packetDecoder_result ret = basicDecode(inputFrame, pos);
-            if(!ret.isCrc) {
-                return ret;
-            }
-            ret.decodingStage = PACKETDECODER_DECODING_STAGE_PARTIAL;
-            int messageType = inputFrame.decodedFrame[*pos + 2];
-            std::string serviceCodeAndAddressName = getServiceCodeAndAddressName(messageType);
-            int continuation = (inputFrame.decodedFrame[*pos + 3] & 0x80) >> 7;
-            int priority = (inputFrame.decodedFrame[*pos + 3] & 0x60) >> 5;
-            std::string priorityText = getPriority(priority);
-            bool isDistress = priority == 3;
-            int repetition = inputFrame.decodedFrame[*pos + 3] & 0x1F;
-            int messageId = inputFrame.decodedFrame[*pos + 4] << 8 | inputFrame.decodedFrame[*pos + 5];
-            int packetNo = inputFrame.decodedFrame[*pos + 6];
-            bool isNewPayload = packetNo == 1;
-            ret.payload.presentation = inputFrame.decodedFrame[*pos + 7];
-            ret.packetVars.insert(std::pair<std::string, std::string>("messageType", std::to_string(messageType)));
-            ret.packetVars.insert(std::pair<std::string, std::string>("serviceCodeAndAddressName", serviceCodeAndAddressName));
-            ret.packetVars.insert(std::pair<std::string, std::string>("continuation", std::to_string(continuation)));
-            ret.packetVars.insert(std::pair<std::string, std::string>("priority", std::to_string(priority)));
-            ret.packetVars.insert(std::pair<std::string, std::string>("priorityText", priorityText));
-            ret.packetVars.insert(std::pair<std::string, std::string>("isDistress", std::to_string(isDistress)));
-            ret.packetVars.insert(std::pair<std::string, std::string>("repetition", std::to_string(repetition)));
-            ret.packetVars.insert(std::pair<std::string, std::string>("messageId", std::to_string(messageId)));
-            ret.packetVars.insert(std::pair<std::string, std::string>("packetNo", std::to_string(packetNo)));
-            ret.packetVars.insert(std::pair<std::string, std::string>("isNewPayload", std::to_string(isNewPayload)));
-            int addressLength = getAddressLength(messageType);
-            //NAV/MET coordinator... area... TODO
-            if(*pos + 8 + addressLength >= inputFrame.length) {
-                return ret;
-            }
-            uint8_t address[addressLength];
-            std::copy(&inputFrame.decodedFrame[*pos+8], &inputFrame.decodedFrame[*pos+8+addressLength], address);
-            std::ostringstream os;
-            for(int i = 0; i < addressLength - 1; i++) {
-                os << std::setfill('0') << std::setw(2) << std::right << std::hex << (uint16_t)address[i + 1];
-            }
-            std::string addressHex = os.str();
-            int payloadLength = ret.packetLength - 2 - 8 - addressLength;
-            int k = *pos + 8 + addressLength;
-            for(int i = 0; k < *pos + 8 + addressLength + payloadLength; i++) {
-                ret.payload.data8Bit.push_back(inputFrame.decodedFrame[k]);
-                k++;
-            }
-            ret.packetVars.insert(std::pair<std::string, std::string>("addressHex", addressHex));
             return ret;
         }
         PacketDecoder::packetDecoder_result PacketDecoder::decode_BD(decoder::Decoder::decoder_result inputFrame, int* pos) {
@@ -647,50 +733,53 @@ namespace inmarsatc {
             }
         }
         std::string PacketDecoder::getLesName(int sat, int lesId) {
+            // First digit gives region:
+            //  0: AOR-W
+            //  1: AOR-E
+            //  2: POR
+            //  3: IOR
             int value = lesId + sat * 100;
+            // LES IDs x00-x43. NCS IDs x44-x63.
+            if (lesId >= 44) {
+                return std::to_string(value) + ", NCS";
+            }
+            // LES names from Oct 2020:
+            // https://iho.int/uploads/user/Inter-Regional%20Coordination/WWNWS/WWNWS13/WWNWS13_2021_INF.1_EN_NCSR8-9-1-Analysis_and_assessment_of_the_GMDSS_performance_of_Inmarsat_Global_Limited.pdf
+            // Plus some historic
             std::string name;
             switch (value) {
-                case 001:
-                case 101:
-                case 201:
-                case 301:
-                    name = "Vizada-Telenor, USA";
-                    break;
-
-                case 002:
+                case   2:
+                case  12:
                 case 102:
-                case 302:
-                    name = "Stratos Global (Burum-2), Netherlands";
-                    break;
-
+                case 112:
                 case 202:
-                    name = "Stratos Global (Aukland), New Zealand";
+                case 212:
+                case 302:
+                case 312:
+                    name = "Burum, Inmarsat, Netherlands";
                     break;
 
-                case 003:
+                case   3:
                 case 103:
                 case 203:
                 case 303:
-                    name = "KDDI Japan";
+                    name = "Yamaguchi, KDDI, Japan";
                     break;
 
-                case 004:
+                case   1:
+                case   4:
+                case 101:
                 case 104:
+                case 201:
                 case 204:
+                case 301:
                 case 304:
-                    name = "Vizada-Telenor, Norway";
-                    break;
-
-                case 044:
-                case 144:
-                case 244:
-                case 344:
-                    name = "NCS";
+                    name = "Eik, Consat Marlink, Norway";
                     break;
 
                 case 105:
                 case 335:
-                    name = "Telecom, Italia";
+                    name = "Fucino, Telecom Italia, Italy";
                     break;
 
                 case 305:
@@ -698,8 +787,9 @@ namespace inmarsatc {
                     name = "OTESTAT, Greece";
                     break;
 
+                case 206:
                 case 306:
-                    name = "VSNL, India";
+                    name = "Ghaziabad, BSNL, India";
                     break;
 
                 case 110:
@@ -709,14 +799,7 @@ namespace inmarsatc {
 
                 case 211:
                 case 311:
-                    name = "Beijing MCN, China";
-                    break;
-
-                case 012:
-                case 112:
-                case 212:
-                case 312:
-                    name = "Stratos Global (Burum), Netherlands";
+                    name = "Beijing, MCN, China";
                     break;
 
                 case 114:
@@ -731,14 +814,14 @@ namespace inmarsatc {
                 case 117:
                 case 217:
                 case 317:
-                    name = "Morsviazsputnik, Russia";
+                    name = "Nudol, Marsat, Russia";
                     break;
 
-                case 021:
+                case  21:
                 case 121:
                 case 221:
                 case 321:
-                    name = "Vizada (FT), France";
+                    name = "Assaguel, Marlink, France";
                     break;
 
                 case 127:
@@ -751,8 +834,9 @@ namespace inmarsatc {
                     name = "Singapore Telecom, Singapore";
                     break;
 
+                case 230:
                 case 330:
-                    name = "VISHIPEL, Vietnam";
+                    name = "Hai Phong, Vishipel, Vietnam";
                     break;
 
                 default:
@@ -811,30 +895,8 @@ namespace inmarsatc {
                     return "Unknown";
             }
         }
-        int PacketDecoder::getAddressLength(int messageType) {
-            switch (messageType) {
-                case 0x00:
-                    return 3;
-                case 0x11:
-                case 0x31:
-                    return 4;
-                case 0x02:
-                case 0x72:
-                    return 5;
-                case 0x13:
-                case 0x23:
-                case 0x33:
-                case 0x73:
-                    return 6;
-                case 0x04:
-                case 0x14:
-                case 0x24:
-                case 0x34:
-                case 0x44:
-                    return 7;
-                default:
-                    return 3;
-            }
+        int PacketDecoder::getAddressLength(int serviceCode) {
+            return serviceCode & 0xf; // Address length is in lower nibble of service code
         }
         bool PacketDecoder::IsBinary(std::vector<uint8_t> data, bool checkAll) {
             bool isBinary = false;
@@ -843,7 +905,7 @@ namespace inmarsatc {
             if (!checkAll) {
                 check = std::min(check, (int)data.size()-2);
             } else {
-                check = data.size();
+                check = (int)data.size();
             }
             for (int i = 0; i < check; i++) {
                 char chr = (char)(data[i] & 0x7F);
@@ -953,75 +1015,439 @@ namespace inmarsatc {
         }
         std::string PacketDecoder::getDescriptorAsText(uint8_t descriptor_b) {
             std::string descriptor;
-            switch(descriptor_b) {
-                case 0x27:
-                    descriptor = "Logical Channel Clear";
-                    break;
-                case 0x2A:
-                    descriptor = "Inbound Message Ack";
-                    break;
-                case 0x08:
-                    descriptor = "Acknowledgement Request";
-                    break;
-                case 0x6C:
-                    descriptor = "Signalling Channel";
-                    break;
-                case 0x7D:
-                    descriptor = "Bulletin Board";
-                    break;
-                case 0x81:
-                    descriptor = "Announcement";
-                    break;
-                case 0x83:
-                    descriptor = "Logical Channel Assignment";
-                    break;
-                case 0x91:
-                    descriptor = "Distress Alert Ack";
-                    break;
-                case 0x92:
-                    descriptor = "Login Ack";
-                    break;
-                case 0x9A:
-                    descriptor = "Enhanced Data Report Ack";
-                    break;
-                case 0xA0:
-                    descriptor = "Distress Test Request";
-                    break;
-                case 0xA3:
-                    descriptor = "Individual Poll";
-                    break;
-                case 0xA8:
-                    descriptor = "Confirmation";
-                    break;
-                case 0xAA:
-                    descriptor = "Message";
-                    break;
-                case 0xAB:
-                    descriptor = "Les List";
-                    break;
-                case 0xAC:
-                    descriptor = "Request Status";
-                    break;
-                case 0xAD:
-                    descriptor = "Test Result";
-                    break;
-                case 0xB1:
-                    descriptor = "EGC double header, part 1";
-                    break;
-                case 0xB2:
-                    descriptor = "EGC double header, part 2";
-                    break;
-                case 0xBD:
-                    descriptor = "Multiframe Packet Start";
-                    break;
-                case 0xBE:
-                    descriptor = "Multiframe Packet Continue";
-                    break;
-                default:
-                    descriptor = "Unknown";
-                    break;
+            uint8_t type;
+            if (descriptor_b >> 7 == 0) {
+                type = descriptor_b >> 4;
+            } else {
+                type = descriptor_b & 0x3f;
+            }
+            switch(type) {
+
+                // TDM packets
+
+            case 0x00:
+                descriptor = "Acknowledgement Request";
+                break;
+            case 0x01:
+                descriptor = "Announcement";
+                break;
+            case 0x02:
+                descriptor = "Clear"; // Was  "Logical Channel Clear"
+                break;
+            case 0x03:
+                descriptor = "Logical Channel Assignment";
+                break;
+            case 0x04:
+                descriptor = "LES TDM Channel Descriptor Packet";
+                break;
+            case 0x05:
+                descriptor = "Network Monitor Packet";
+                break;
+            case 0x06:
+                descriptor = "Signalling Channel Descriptor";
+                break;
+            case 0x07:
+                descriptor = "Bulletin Board";
+                break;
+
+            case 0x10:
+                descriptor = "Acknowledgement";
+                break;
+            case 0x11:
+                descriptor = "Distress Alert Ack";
+                break;
+            case 0x12:
+                descriptor = "Login Ack";
+                break;
+            case 0x13:
+                descriptor = "Logout Ack";
+                break;
+            case 0x19:
+                descriptor = "Forced Clear";
+                break;
+            case 0x1a:
+                descriptor = "Enhanced Data Report Ack";
+                break;
+
+            case 0x20:
+                descriptor = "Distress Test Request";
+                break;
+            case 0x21:
+                descriptor = "Area Poll";
+                break;
+            case 0x22:
+                descriptor = "Group Poll";
+                break;
+            case 0x23:
+                descriptor = "Individual Poll";
+                break;
+            case 0x24:
+                descriptor = "Mobile to Base Station Poll";
+                break;
+            case 0x25:
+                descriptor = "Mobile to Mobile Poll";
+                break;
+            case 0x28:
+                descriptor = "Confirmation";
+                break;
+            case 0x29:
+                descriptor = "Message Status";
+                break;
+            case 0x2a:
+                descriptor = "Message";
+                break;
+            case 0x2b:
+                descriptor = "Network Update"; // Was  "Les List"
+                break;
+            case 0x2c:
+                descriptor = "Request Status";
+                break;
+            case 0x2d:
+                descriptor = "Test Result";
+                break;
+
+            case 0x30:
+                descriptor = "EGC (Single Header)";
+                break;
+            case 0x31:
+                descriptor = "EGC (First of Double Header)"; // Was "EGC double header, part 1"
+                break;
+            case 0x32:
+                descriptor = "EGC (Second of Double Header)"; // Was "EGC double header, part 2"
+                break;
+            case 0x3d:
+                descriptor = "Continued Packet A"; // Was "Multiframe Packet Start"
+                break;
+            case 0x3e:
+                descriptor = "Continued Packet B"; // Was "Multiframe Packet Contine"
+                break;
+
+                // Interstation packets
+
+                //case 0x04:
+                //    descriptor = "Signalling Packet Envelope";
+                //    break;
+            case 0x08:
+                descriptor = "Area Poll Status";
+                break;
+            case 0x09:
+                descriptor = "Group Poll Status";
+                break;
+            case 0x0a:
+                descriptor = "Block Update Start";
+                break;
+            case 0x0b:
+                descriptor = "Block Update End";
+                break;
+            case 0x0c:
+                descriptor = "Commission Request";
+                break;
+            case 0x1f:
+                descriptor = "Enhanced Registration";
+                break;
+                //case 0x24:
+                //    descriptor = "Network Record";
+                //    break;
+                //case 0x25:
+                //    descriptor = "Registration";
+                //    break;
+            case 0x26:
+                descriptor = "Update Request";
+                break;
+            case 0x27:
+                descriptor = "System Message";
+                break;
+            case 0x2f:
+                descriptor = "Registration Update Request";
+                break;
+            case 0x33:
+                descriptor = "EGC Ack";
+                break;
+            case 0x34:
+                descriptor = "MES Status";
+                break;
+            case 0x35:
+                descriptor = "MES Status Request";
+                break;
+            case 0x36:
+                descriptor = "MES Status Request + Announcement";
+                break;
+            case 0x37:
+                descriptor = "Cancel Announcement";
+                break;
+            case 0x38:
+                descriptor = "TDM Release Ack";
+                break;
+            case 0x39:
+                descriptor = "TDM Release";
+                break;
+            case 0x3a:
+                descriptor = "TDM Release Request";
+                break;
+            case 0x3b:
+                descriptor = "TDM Request";
+                break;
+            case 0x3c:
+                descriptor = "TDM Request Response";
+                break;
+            default:
+                descriptor = "Unknown: " + std::to_string(descriptor_b);
+                break;
             }
             return descriptor;
+        }
+        std::string PacketDecoder::getCommandAsText(uint8_t command) {
+            std::string commandString;
+            switch (command & 0x7f) {
+            case 0x00:
+                commandString = "Send Unreserved Report as required in Response";
+                break;
+            case 0x01:
+                commandString = "Program Reserved Data Reporting";
+                break;
+            case 0x02:
+                commandString = "Initiate Reserved Data Reporting";
+                break;
+            case 0x03:
+                commandString = "Stop Reserved Data Reporting";
+                break;
+            case 0x04:
+                commandString = "Program Unserved Data Reporting";
+                break;
+            case 0x05:
+                commandString = "Initiate Unreserved Data Reporting";
+                break;
+            case 0x06:
+                commandString = "Stop Unreserved Data Reporting";
+                break;
+            case 0x07:
+                commandString = "Define Macro Encoded Message";
+                break;
+            case 0x08:
+                commandString = "Macro Encoded Message";
+                break;
+            case 0x09:
+                commandString = "Data Transmission";
+                break;
+            case 0x0a:
+                commandString = "Download DNID";
+                break;
+            case 0x0b:
+                commandString = "Delete DNID";
+                break;
+            default:
+                if ((command >= 0x0c) && (command <= 0x3f))
+                    commandString = "Reserved: " + std::to_string(command);
+                else {
+                    commandString = "User defined: " + std::to_string(command);
+                }
+                break;
+            }
+            return commandString;
+        }
+        std::string PacketDecoder::getPollResponseAsText(uint8_t response)
+        {
+            std::string responseString;
+            switch (response) {
+            case 0x00:
+                responseString = "No Response";
+                break;
+            case 0x01:
+                responseString = "Data Report";
+                break;
+            case 0x02:
+                responseString = "Message Transfer";
+                break;
+            case 0x03:
+                responseString = "Reserved";
+                break;
+            default:
+                responseString = "Unknown: " + std::to_string(response);
+                break;
+            }
+            return responseString;
+        }
+        std::string PacketDecoder::getRequestStatusCodeAsText(uint8_t statusCode)
+        {
+            std::string statusCodeString;
+            switch (statusCode)
+            {
+            case 0x01:
+                statusCodeString = "LES Message Store Full";
+                break;
+            case 0x02:
+                statusCodeString = "Requested Destination not Served";
+                break;
+            case 0x03:
+                statusCodeString = "Satellite Congestion";
+                break;
+            case 0x04:
+                statusCodeString = "Terrestrial Congestion";
+                break;
+            case 0x05:
+                statusCodeString = "Requested Service not Provided";
+                break;
+            case 0x06:
+                statusCodeString = "Request in Queue";
+                break;
+            case 0x07:
+                statusCodeString = "Request Barred";
+                break;
+            case 0x08:
+                statusCodeString = "MES not logged in";
+                break;
+            case 0x09:
+                statusCodeString = "MES not Commissioned";
+                break;
+            case 0x0a:
+                statusCodeString = "Waiting TDM Assignment";
+                break;
+            case 0x0b:
+                statusCodeString = "Illegal Request";
+                break;
+            case 0x0c:
+                statusCodeString = "LES not in service";
+                break;
+            case 0x0d:
+                statusCodeString = "Requested service temporarily unavailable";
+                break;
+            case 0x0e:
+                statusCodeString = "Access to requested service denied";
+                break;
+            case 0x0f:
+                statusCodeString = "Invalid service";
+                break;
+            case 0x10:
+                statusCodeString = "Invalid address (in assignment request)";
+                break;
+            case 0x11:
+                statusCodeString = "Unable to decode: specified dictionary version not available";
+                break;
+            case 0x12:
+                statusCodeString = "IWU number is invalid";
+                break;
+            case 0x13:
+                statusCodeString = "MES has not subscribed to this service";
+                break;
+            case 0x14:
+                statusCodeString = "Protocol version not supported";
+                break;
+            case 0x15:
+                statusCodeString = "PSTN modem type not supported";
+                break;
+            case 0x16:
+                statusCodeString = "Unrecognised PDU type";
+                break;
+            default:
+                statusCodeString = "Spare: " + std::to_string(statusCode);
+                break;
+            }
+            return statusCodeString;
+        }
+        std::string PacketDecoder::getServiceAsText(uint8_t service)
+        {
+            std::string serviceString;
+            switch (service)
+            {
+            case 0x00:
+                serviceString = "Store-and-Forward";
+                break;
+            case 0x01:
+                serviceString = "Half-duplex data";
+                break;
+            case 0x02:
+                serviceString = "Reserved for circuit switched data (no ARQ)";
+                break;
+            case 0x03:
+                serviceString = "Reserved for circuit switched data (with ARQ)";
+                break;
+            case 0x0e:
+                serviceString = "Message-Performance Verification";
+                break;
+            case 0x0f:
+                serviceString = "Reserved";
+                break;
+            default:
+                serviceString = "Spare: " + std::to_string(service);
+                break;
+            }
+            return serviceString;
+        }
+        std::string PacketDecoder::getDirectionAsText(uint8_t direction)
+        {
+            std::string directionString;
+            switch (direction)
+            {
+            case 0x00:
+                directionString = "To-Mobile";
+                break;
+            case 0x01:
+                directionString = "From-Mobile";
+                break;
+            case 0x02:
+                directionString = "Spare";
+                break;
+            case 0x03:
+                directionString = "Both directions";
+                break;
+            }
+            return directionString;
+        }
+        std::string PacketDecoder::getPriorityAsText(uint8_t priority)
+        {
+            std::string priorityString;
+            switch (priority)
+            {
+            case 0x00:
+                priorityString = "Routine";
+                break;
+            case 0x03:
+                priorityString = "Distress";
+                break;
+            default:
+                priorityString = "Spare: " + std::to_string(priority);
+                break;
+            }
+            return priorityString;
+        }
+        std::string PacketDecoder::getPresentationAsText(uint8_t presentation)
+        {
+            std::string presentationString;
+            switch (presentation)
+            {
+            case 0x00:
+                presentationString = "IA number 5, odd parity";
+                break;
+            case 0x01:
+            case 0x02:
+            case 0x03:
+            case 0x04:
+            case 0x05:
+                presentationString = "Reserved: " + std::to_string(presentation);
+                break;
+            case 0x06:
+                presentationString = "ITA 2";
+                break;
+            case 0x07:
+                presentationString = "Data";
+                break;
+            case 0x80:
+                presentationString = "Basic X.400";
+                break;
+            case 0x81:
+                presentationString = "Unregistered MTA Service";
+                break;
+            case 0x82:
+                presentationString = "Registered MTA Service";
+                break;
+            case 0x83:
+                presentationString = "Mailbox Service";
+                break;
+            default:
+                presentationString = "Spare: " + std::to_string(presentation);
+                break;
+            }
+            return presentationString;
         }
         //END CLASS PacketDecoder
 
@@ -1086,6 +1512,10 @@ namespace inmarsatc {
                 case 0x92:
                     ret = packetDecoder->decode_92(inputFrame, pos);
                     break;
+                //93 - Logout Ack.
+                case 0x93:
+                    ret = packetDecoder->decode_93(inputFrame, pos);
+                    break;
                 //9A - Enhanced Data Report Ack.
                 case 0x9A:
                     ret = packetDecoder->decode_9A(inputFrame, pos);
@@ -1093,6 +1523,14 @@ namespace inmarsatc {
                 //A0 - Distress Test Request
                 case 0xA0:
                     ret = packetDecoder->decode_A0(inputFrame, pos);
+                    break;
+                //A1 - Area Poll
+                case 0xA1:
+                    ret = packetDecoder->decode_A1(inputFrame, pos);
+                    break;
+                //A2 - Group Poll
+                case 0xA2:
+                    ret = packetDecoder->decode_A2(inputFrame, pos);
                     break;
                 //A3 - Individual Poll
                 case 0xA3:
@@ -1118,13 +1556,17 @@ namespace inmarsatc {
                 case 0xAD:
                     ret = packetDecoder->decode_AD(inputFrame, pos);
                     break;
+                //B0 - EGC single header
+                case 0xB0:
+                    ret = packetDecoder->decode_EGC(inputFrame, pos);
+                    break;
                 //B1 - EGC double header, part 1 (16 bytes of data)
                 case 0xB1:
-                    ret = packetDecoder->decode_B1(inputFrame, pos);
+                    ret = packetDecoder->decode_EGC(inputFrame, pos);
                     break;
                 //B2 - EGC double header, part 2
                 case 0xB2:
-                    ret = packetDecoder->decode_B2(inputFrame, pos);
+                    ret = packetDecoder->decode_EGC(inputFrame, pos);
                     break;
                 //BD - Multiframe Packet
                 case 0xBD:
@@ -1144,7 +1586,7 @@ namespace inmarsatc {
                         for(int i = 0; i < (int)multiStreamFrameElements.packetData.size(); i++) {
                             ndfa.decodedFrame[i] = multiStreamFrameElements.packetData[i];
                         }
-                        ndfa.length = multiStreamFrameElements.packetData.size();
+                        ndfa.length = (int)multiStreamFrameElements.packetData.size();
                         ndfa.frameNumber = inputFrame.frameNumber;
                         ndfa.BER = inputFrame.BER;
                         ndfa.isHardDecision = inputFrame.isHardDecision;
